@@ -573,7 +573,7 @@ with tabs[6]:
             payout = 1 - gb / roe
             eq = ni * payout / ((ke - gb) / 100)
             card_row([card("Equity value", fmt(eq), "crore"), card("Payout", f"{payout:.1%}", "dividend proxy", accent=LB),
-                      card("Implied P/E", f"{eq / ni:.2f}×", ""), card("Implied P/B", f"{eq / bv:.2f}×",
+                      card("Forward P/E", f"{eq / ni:.2f}×", "on NI next year"), card("P/B on current book", f"{eq / bv:.2f}×",
                       f"formula {(roe - gb) / (ke - gb):.2f}× on ROE-based book", accent=GRN if roe > ke else RED)])
             roes = np.linspace(6, 25, 80)
             fig = go.Figure()
@@ -616,8 +616,8 @@ with tabs[7]:
 # ----------------------------------------------------------------------------
 with tabs[8]:
     st.subheader("The three rules every terminal growth rate must pass")
-    card_row([card("Rule 1 · Mathematics", "g < WACC", "otherwise the perpetuity has no finite value"),
-              card("Rule 2 · Economics", "g ≤ ceiling", "min(nominal GDP growth, 10-yr yield) of the currency", accent=LB),
+    card_row([card("Rule 1 · Mathematics", "g < WACC (stable)", "required for the perpetuity to have a finite value"),
+              card("Rule 2 · Economic benchmark", "g ≤ ceiling", "rule-of-thumb cap: min(nominal GDP growth, 10-yr yield)", accent=LB),
               card("Rule 3 · Accounting", "RR = g ÷ ROIC", "growth must be paid for with reinvestment", accent=GRN)])
     st.subheader("Keep learning")
     links = [("📘 Q&A guide: Terminal Growth Rate — The Number That Drives Your DCF", ARTICLE),
