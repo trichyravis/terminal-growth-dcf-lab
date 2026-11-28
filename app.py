@@ -7,8 +7,11 @@ All rates are entered in percent. Amounts are in crore of the chosen currency.
 """
 from __future__ import annotations
 
+import base64
+import html
 import io
 import math
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -33,6 +36,9 @@ NOTEBOOK = f"{SITE}/terminal-growth-rate-lab.ipynb"
 COLAB = "https://colab.research.google.com/drive/16v1lUP1A2gWMO0yDNYCHI3nRTY7HjRWZ"
 LINKEDIN = "https://www.linkedin.com/in/trichyravis"
 GITHUB = "https://github.com/trichyravis"
+
+
+FLOW_SVG = (Path(__file__).parent / "flow_template.svg").read_text(encoding="utf-8")
 
 
 def c(color: str) -> str:
@@ -248,13 +254,70 @@ card_row([
     card("Guardrails passed", f"{passed} / {len(checks)}", "see tab 1", accent=GRN if passed == len(checks) else RED),
 ])
 
-tabs = st.tabs(["1 · Terminal value", "2 · DCF & TV share", "3 · Sensitivity", "4 · Monte Carlo",
+tabs = st.tabs(["0 · Process flowchart", "1 · Terminal value", "2 · DCF & TV share", "3 · Sensitivity", "4 · Monte Carlo",
                 "5 · Reverse DCF", "6 · Banks & NBFCs", "7 · Country anchors", "8 · Learn & resources"])
+
+
+# ----------------------------------------------------------------------------
+# Tab 0 — the whole process as a live flowchart
+# ----------------------------------------------------------------------------
+with tabs[0]:
+    st.subheader("What are we estimating? The terminal growth forecast, step by step")
+    st.latex(r"TV_n=\frac{NOPAT_{n+1}\,(1-g/ROIC)}{WACC-g}")
+    note("A DCF forecasts cash flows for a few years, then assumes the business matures and grows at one steady rate "
+         "<b>g for ever</b>. That rate drives the terminal value, which is usually the largest part of value. "
+         "The flowchart below runs the whole process with <b>your current sidebar inputs</b> — change any input and the notes update.")
+    _tv = res["tvd"]; _nn = res["nopat_n"] * (1 + g_term / 100)
+    ok1, ok2 = g_term < wacc_term, g_term <= cty["cap"] + 1e-9
+    sh = res["share"]
+    vals = [
+        f"Valuing in {cty['ccy']} ({cty['country']})",
+        f"g, WACC and cash flows all in {cty['ccy']}",
+        f"Nominal growth {cty['nominal']:.2f}%; 10-yr yield {cty['yld']:.2f}%",
+        f"Ceiling = {cty['cap']:.2f}%",
+        f"{arch[:34]}: suggested {sg:.2f}%",
+        f"Your terminal g = {g_term:.2f}%",
+        f"{g_term:.2f}% vs terminal WACC {wacc_term:.2f}%  {'✓' if ok1 else '✗'}",
+        f"spread WACC − g = {wacc_term - g_term:.2f} points",
+        f"{g_term:.2f}% vs ceiling {cty['cap']:.2f}%  {'✓' if ok2 else '✗'}",
+        f"headroom {(cty['cap'] - g_term) * 100:+.0f} bps",
+        f"Terminal ROIC {roic_term:.1f}% vs WACC {wacc_term:.1f}%",
+        f"Reinvestment = {g_term:.2f} ÷ {roic_term:.1f} = {_tv['rr'] * 100:.1f}% of NOPAT",
+        f"NOPAT(n+1) = {res['nopat_n']:,.1f} × {1 + g_term / 100:.4f} = {_nn:,.1f}",
+        f"FCFF(n+1) = {fmt(_tv['fcf'], 1)}",
+        f"TV(n) = {fmt(_tv['fcf'], 1)} ÷ ({wacc_term:.2f}% − {g_term:.2f}%)",
+        f"= {fmt(_tv['tv'])} crore {cty['ccy']}",
+        f"PV(TV) = {fmt(res['pv_tv'])}; PV explicit = {fmt(res['pv_explicit'])}",
+        f"EV = {fmt(res['ev'])} crore",
+        f"{fmt(res['pv_tv'])} ÷ {fmt(res['ev'])} = {sh * 100:.1f}%" if np.isfinite(sh) else "TV undefined",
+        "above 80% → extend n, stress-test" if np.isfinite(sh) and sh > 0.8 else "within 80% → continue",
+        f"TV ÷ NOPAT(n+1) = {_tv['tv'] / _nn:.1f}×" if np.isfinite(_tv["tv"]) else "TV undefined",
+        "grids: tab 3 · market check: tab 5",
+    ]
+    svg = FLOW_SVG
+    for i, v in enumerate(vals):
+        svg = svg.replace(f"@@N{i}@@", html.escape(v))
+    svg = svg.replace('style="min-width:760px;width:100%;height:auto;font-family:Arial,Helvetica,sans-serif"',
+                      'width="960" height="1215" style="font-family:Arial,Helvetica,sans-serif"')
+    if "xmlns=" not in svg[:200]:
+        svg = svg.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ', 1)
+    b64 = base64.b64encode(svg.encode("utf-8")).decode("ascii")
+    st.html(f'<div class="mp-card" style="background:#ffffff;border-radius:16px;padding:14px;overflow-x:auto;'
+            f'border:3px solid {GOLD};user-select:none;-webkit-user-select:none">'
+            f'<img alt="Terminal growth estimation flowchart with live values" style="width:100%;min-width:760px;height:auto;display:block" '
+            f'src="data:image/svg+xml;base64,{b64}"/></div>')
+    st.download_button("Download this flowchart (SVG)", svg, "terminal_growth_flowchart.svg", "image/svg+xml")
+    st.dataframe(pd.DataFrame([
+        ["A · Set the limit", "How fast can anything grow for ever in this currency?", "Sidebar + tab 7"],
+        ["B · Check the rules", "Is g mathematically and economically possible?", "Tab 1 guardrails"],
+        ["C · Pay for growth", "How much must be reinvested, and what cash is left?", "Tabs 1 and 2"],
+        ["D · Test the answer", "How much does value depend on g — and does the market agree?", "Tabs 3, 4 and 5"],
+    ], columns=["Phase", "Question it answers", "Where in this app"]), hide_index=True, width="stretch")
 
 # ----------------------------------------------------------------------------
 # Tab 1 — terminal value mechanics
 # ----------------------------------------------------------------------------
-with tabs[0]:
+with tabs[1]:
     tvd = res["tvd"]
     nn = res["nopat_n"] * (1 + g_term / 100)
     left, right = st.columns([1, 1.3])
@@ -291,7 +354,7 @@ with tabs[0]:
 # ----------------------------------------------------------------------------
 # Tab 2 — full DCF with fade, TV share, waterfall
 # ----------------------------------------------------------------------------
-with tabs[1]:
+with tabs[2]:
     st.subheader("Explicit forecast with growth and ROIC fading to the stable state")
     tbl = res["table"]
     st.dataframe(tbl.style.format({"Growth %": "{:.2f}", "ROIC %": "{:.2f}", "NOPAT": "{:,.1f}",
@@ -328,7 +391,7 @@ with tabs[1]:
 # ----------------------------------------------------------------------------
 # Tab 3 — sensitivity heatmaps
 # ----------------------------------------------------------------------------
-with tabs[2]:
+with tabs[3]:
     metric = st.radio("Show", ["Value per share", "Enterprise value", "TV share of EV (%)"], horizontal=True)
     step = st.select_slider("Grid step (percentage points)", [0.25, 0.5, 1.0], value=0.5)
     gs = [round(g_term + k * step, 2) for k in range(-3, 4)]
@@ -359,7 +422,7 @@ with tabs[2]:
 # ----------------------------------------------------------------------------
 # Tab 4 — Monte Carlo
 # ----------------------------------------------------------------------------
-with tabs[3]:
+with tabs[4]:
     st.subheader("How uncertain is the value? Simulate g, WACC and ROIC together")
     a, b, cc = st.columns(3)
     with a:
@@ -438,7 +501,7 @@ with tabs[3]:
 # ----------------------------------------------------------------------------
 # Tab 5 — Reverse DCF
 # ----------------------------------------------------------------------------
-with tabs[4]:
+with tabs[5]:
     st.subheader("What terminal growth is the market price implying?")
     a, b = st.columns(2)
     with a:
@@ -493,7 +556,7 @@ with tabs[4]:
 # ----------------------------------------------------------------------------
 # Tab 6 — Banks and NBFCs
 # ----------------------------------------------------------------------------
-with tabs[5]:
+with tabs[6]:
     st.subheader("Banks: value equity directly with net income, ROE and cost of equity")
     st.latex(r"Equity\,TV_n=\frac{NI_{n+1}\,(1-g/ROE)}{K_e-g}\qquad P/B=\frac{ROE-g}{K_e-g}")
     a, b = st.columns([1, 1.4])
@@ -525,7 +588,7 @@ with tabs[5]:
 # ----------------------------------------------------------------------------
 # Tab 7 — editable country anchors
 # ----------------------------------------------------------------------------
-with tabs[6]:
+with tabs[7]:
     st.subheader("Country anchors — edit the inputs, the ceilings update everywhere")
     note("These are <b>illustrative classroom inputs</b>. Replace the yields with current values and record the date in the Note column.", "warn")
     edited = st.data_editor(st.session_state.countries, num_rows="dynamic", width="stretch", key="cty_editor")
@@ -551,7 +614,7 @@ with tabs[6]:
 # ----------------------------------------------------------------------------
 # Tab 8 — learning resources
 # ----------------------------------------------------------------------------
-with tabs[7]:
+with tabs[8]:
     st.subheader("The three rules every terminal growth rate must pass")
     card_row([card("Rule 1 · Mathematics", "g < WACC", "otherwise the perpetuity has no finite value"),
               card("Rule 2 · Economics", "g ≤ ceiling", "min(nominal GDP growth, 10-yr yield) of the currency", accent=LB),
